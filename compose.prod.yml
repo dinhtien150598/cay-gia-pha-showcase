@@ -1,0 +1,118 @@
+# Production stack — chạy: docker compose -f compose.prod.yml --env-file .env.production up -d
+# Chỉ Caddy publish 80/443; DB/Redis/API/Web chỉ trong network nội bộ.
+# Project name RIÊNG (`caygiapha-prod`) — nếu dùng chung tên với dev compose, lệnh
+# down/down -v của prod sẽ gỡ nhầm container + volume Postgres của dev (đã gặp).
+name: caygiapha-prod
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: caygiapha
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: caygiapha
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U caygiapha -d caygiapha']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  # Migration chạy CÓ CHỦ ĐÍCH trước khi up api: docker compose ... run --rm migrate
+  # dùng stage build của Dockerfile.api (còn prisma CLI — runtime đã prune).
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: build
+    profiles: ['deploy']
+    restart: 'no'
+    working_dir: /repo/apps/api
+    env_file: .env.production
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: runtime
+    env_file: .env.production
+    volumes:
+      # Upload nằm NGAY TRONG project trên host (bind mount) — mở/sao lưu trực tiếp bằng
+      # tar thư mục thường, không nằm trong volume Docker. Thư mục host phải do uid 1000
+      # sở hữu (container chạy user `node`): mkdir -p apps/api/uploads && chown 1000:1000 apps/api/uploads
+      - ./apps/api/uploads:/app/apps/api/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+  # Worker cùng image với api — bind mount uploads chung để đọc/ghi cùng thư mục ảnh.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: runtime
+    env_file: .env.production
+    command: ['node', 'dist/notifications/notification.worker.js']
+    volumes:
+      - ./apps/api/uploads:/app/apps/api/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      # NEXT_PUBLIC_API_URL mặc định '/api' (same-origin) — bake lúc build.
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+  caddy:
+    image: caddy:2
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, web]
+    restart: unless-stopped
+volumes:
+  postgres_data: {}
+  redis_data: {}
+  caddy_data: {}
+  caddy_config: {}
+# KHÔNG bật internal network — Caddy cần ra internet lấy chứng chỉ Let's Encrypt.
+# CẢNH BÁO: `docker compose down -v` XOÁ volume postgres — chỉ dùng khi hiểu rõ.
+# Upload ảnh KHÔNG nằm trong volume nữa (thư mục apps/api/uploads trong project) —
+# chỉ mất nếu xoá nhầm thư mục project trên host.

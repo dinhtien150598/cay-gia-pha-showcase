@@ -1,0 +1,30 @@
+{
+  "name": "cay-gia-pha",
+  "private": true,
+  "packageManager": "pnpm@10.18.3",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm --filter @cay-gia-pha/api test",
+    "dev:demo": "turbo dev",
+    "db:generate": "pnpm --filter @cay-gia-pha/api prisma:generate",
+    "db:migrate": "pnpm --filter @cay-gia-pha/api prisma:migrate",
+    "db:seed": "pnpm --filter @cay-gia-pha/api prisma:seed",
+    "worker": "pnpm --filter @cay-gia-pha/api worker",
+    "test:browser": "node scripts/tree-panel-check.mjs",
+    "test:tree-reload": "node scripts/tree-reload-check.mjs",
+    "test:api-down": "node scripts/api-down-check.mjs",
+    "test:upload": "node scripts/upload-highlight-check.mjs",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "playwright": "^1.63.0",
+    "prettier": "^3.9.9",
+    "turbo": "^2.6.3"
+  }
+}

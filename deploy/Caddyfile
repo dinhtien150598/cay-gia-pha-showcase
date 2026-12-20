@@ -1,0 +1,11 @@
+# Đổi DOMAIN trong .env.production (mặc định localhost — Caddy dùng cert nội bộ, phù hợp test).
+# Khi lên domain thật: DNS trỏ A record về VPS, mở 80/443, Caddy tự lấy chứng chỉ Let's Encrypt.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 100MB
+	}
+	reverse_proxy /api/* api:3001
+	reverse_proxy /uploads/* api:3001
+	reverse_proxy web:3000
+}

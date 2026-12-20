@@ -1,0 +1,9 @@
+@import 'tailwindcss';
+@theme {
+  --font-serif: Georgia, ui-serif, serif;
+  --font-sans: Arial, ui-sans-serif, system-ui, sans-serif;
+}
+body {
+  background: #faf8f2;
+  color: #1c3027;
+}

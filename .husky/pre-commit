@@ -1,0 +1,3 @@
+# Chặn lỗi format trước khi push — đúng lỗi đã làm đỏ CI (Nhịp 30).
+# lint-staged chỉ chạy prettier trên file staged, không đụng phần còn lại.
+pnpm exec lint-staged

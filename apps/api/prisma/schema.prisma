@@ -1,0 +1,279 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  EDITOR
+  MEMBER
+}
+
+enum RelationshipType {
+  PARENT_CHILD
+  SPOUSE
+}
+
+enum EventType {
+  BIRTHDAY
+  DEATH_ANNIVERSARY
+  FAMILY_GATHERING
+  OTHER
+}
+
+enum RsvpStatus {
+  GOING
+  DECLINED
+  MAYBE
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+enum ChangeRequestType {
+  PERSON_CREATE
+  PERSON_UPDATE
+  RELATIONSHIP_CREATE
+}
+enum CalendarKind {
+  SOLAR
+  LUNAR
+}
+enum SourceType {
+  DOCUMENT
+  PHOTO
+  OTHER
+}
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+model Family {
+  id String @id @default(cuid())
+  name String
+  slug String @unique
+  createdAt DateTime @default(now())
+  persons Person[]
+  events Event[]
+  memberships Membership[]
+  invitations Invitation[]
+  changeRequests ChangeRequest[]
+  notifications Notification[]
+  auditLogs AuditLog[]
+  sources Source[]
+  albums Album[]
+}
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  passwordHash String
+  displayName String
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  memberships Membership[]
+  invitationsSent Invitation[] @relation("InvitationSender")
+  changeRequests ChangeRequest[]
+  notifications Notification[]
+  preferences NotificationPreference?
+  sourcesCreated Source[] @relation("sourcesCreated")
+  albumsCreated Album[] @relation("albumsCreated")
+  pushSubscriptions PushSubscription[]
+}
+model Membership {
+  id String @id @default(cuid())
+  familyId String
+  userId String
+  role Role @default(MEMBER)
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([familyId, userId])
+}
+model Invitation {
+  id String @id @default(cuid())
+  familyId String
+  email String
+  role Role @default(MEMBER)
+  token String @unique
+  status InvitationStatus @default(PENDING)
+  expiresAt DateTime
+  invitedById String
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  invitedBy User @relation("InvitationSender", fields: [invitedById], references: [id])
+  createdAt DateTime @default(now())
+  @@index([familyId, email])
+}
+model Person {
+  id String @id @default(cuid())
+  familyId String
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  fullName String
+  gender String?
+  birthDate DateTime?
+  deathDate DateTime?
+  hometown String?
+  biography String?
+  avatarUrl String?
+  isLiving Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  relationshipsFrom Relationship[] @relation("FromPerson")
+  relationshipsTo Relationship[] @relation("ToPerson")
+  sources Source[]
+  @@index([familyId, fullName])
+}
+model Relationship {
+  id String @id @default(cuid())
+  familyId String
+  fromPersonId String
+  toPersonId String
+  type RelationshipType
+  createdAt DateTime @default(now())
+  fromPerson Person @relation("FromPerson", fields: [fromPersonId], references: [id], onDelete: Cascade)
+  toPerson Person @relation("ToPerson", fields: [toPersonId], references: [id], onDelete: Cascade)
+  @@unique([fromPersonId, toPersonId, type])
+  @@index([familyId])
+}
+model Event {
+  id String @id @default(cuid())
+  familyId String
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  title String
+  type EventType
+  startsAt DateTime
+  endsAt DateTime?
+  location String?
+  description String?
+  isAnnual Boolean @default(false)
+  createdAt DateTime @default(now())
+  calendarRule CalendarRule?
+  participants EventParticipant[]
+  @@index([familyId, startsAt])
+}
+model CalendarRule {
+  id String @id @default(cuid())
+  eventId String @unique
+  kind CalendarKind @default(SOLAR)
+  month Int
+  day Int
+  timezone String @default("Asia/Ho_Chi_Minh")
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+model EventParticipant {
+  id String @id @default(cuid())
+  eventId String
+  userId String
+  status RsvpStatus
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@unique([eventId, userId])
+}
+model ChangeRequest {
+  id String @id @default(cuid())
+  familyId String
+  requestedById String
+  type ChangeRequestType
+  payload Json
+  status ChangeRequestStatus @default(PENDING)
+  reviewedById String?
+  reviewNote String?
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  requestedBy User @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+  @@index([familyId, status])
+}
+model Notification {
+  id String @id @default(cuid())
+  familyId String
+  userId String
+  title String
+  body String
+  channel NotificationChannel @default(IN_APP)
+  // Chống nhắc trùng: worker upsert theo (userId, channel, dedupeKey). NULL không bị unique ràng buộc.
+  dedupeKey String?
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, channel, dedupeKey])
+  @@index([userId, readAt])
+}
+model NotificationPreference {
+  id String @id @default(cuid())
+  userId String @unique
+  emailEnabled Boolean @default(true)
+  eventReminders Boolean @default(true)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+model AuditLog {
+  id String @id @default(cuid())
+  familyId String
+  actorId String?
+  action String
+  entityType String
+  entityId String
+  metadata Json?
+  createdAt DateTime @default(now())
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  @@index([familyId, createdAt])
+}
+
+model Source {
+  id String @id @default(cuid())
+  familyId String
+  title String
+  description String?
+  sourceType SourceType @default(OTHER)
+  fileUrl String?
+  personId String?
+  createdById String
+  createdAt DateTime @default(now())
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy User @relation("sourcesCreated", fields: [createdById], references: [id])
+  person Person? @relation(fields: [personId], references: [id], onDelete: SetNull)
+  @@index([familyId, createdAt])
+}
+model Album {
+  id String @id @default(cuid())
+  familyId String
+  title String
+  description String?
+  createdById String
+  createdAt DateTime @default(now())
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  createdBy User @relation("albumsCreated", fields: [createdById], references: [id])
+  photos AlbumPhoto[]
+  @@index([familyId, createdAt])
+}
+model AlbumPhoto {
+  id String @id @default(cuid())
+  albumId String
+  url String
+  caption String?
+  sortOrder Int @default(0)
+  createdAt DateTime @default(now())
+  album Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  @@index([albumId, sortOrder])
+}
+
+model PushSubscription {
+  id String @id @default(cuid())
+  userId String
+  endpoint String @unique
+  p256dh String
+  auth String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
